@@ -24,13 +24,14 @@ const MAX_BODY = 4 * 1024 * 1024;
 const SESSION_MS = 5 * 60_000;
 
 class SyncServer {
-  constructor({ vault, state, live = null, name = 'PC', clock = Date.now, onSynced = () => {}, onPaired = () => {} }) {
+  constructor({ vault, state, live = null, name = 'PC', clock = Date.now, where = () => ({}), onSynced = () => {}, onPaired = () => {} }) {
     this.vault = vault;
     this.live = live; // LiveHub: letter-by-letter typing, optional
     this.state = state;
     this.name = name;
     this.clock = clock;
     this.onSynced = onSynced;
+    this.where = where; // () => { hosts, port }: this PC's current addresses, handed to the phone in every reply
     this.onPaired = onPaired;
     this.seen = new Map(); // nonce -> time, to refuse a replayed message
     this.sessions = new Map();
@@ -116,7 +117,7 @@ class SyncServer {
     switch (msg.type) {
       case 'hello':
         this.state.setName(dev.id, msg.name);
-        return { ok: true, name: this.name, live: !!this.live?.enabled() };
+        return { ok: true, name: this.name, live: !!this.live?.enabled(), ...this.#where() };
 
       case 'sync': {
         this.live?.closeAll(); // open live notes go to disk first, so the files below are the truth
@@ -127,7 +128,7 @@ class SyncServer {
         const session = crypto.randomBytes(8).toString('hex');
         this.#dropOldSessions();
         this.sessions.set(session, { device: dev.id, actions, nextBase, snapshotB: msg.snapshot || {}, received: new Set(), date, started: this.clock() });
-        return { ok: true, session, actions };
+        return { ok: true, session, actions, ...this.#where() };
       }
 
       case 'live':
@@ -170,6 +171,17 @@ class SyncServer {
 
       default:
         throw new Error('unknown type');
+    }
+  }
+
+  // The addresses in the QR code are only a snapshot. Every hello and sync reply carries the current ones, so the phone
+  // keeps up when the router hands out a new address and never needs a new QR code for that.
+  #where() {
+    try {
+      const w = this.where() || {};
+      return Array.isArray(w.hosts) && w.hosts.length && w.port ? { hosts: w.hosts, port: w.port } : {};
+    } catch {
+      return {};
     }
   }
 

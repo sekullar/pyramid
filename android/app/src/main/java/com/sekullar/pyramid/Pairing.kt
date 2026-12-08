@@ -25,6 +25,16 @@ class PairPayload(val pcName: String, val hosts: List<String>, val port: Int, va
     }
 }
 
+/** The PC's current addresses, as carried in every hello and sync reply (see server.js, #where). Pure so it is unit tested. */
+object Addresses {
+    fun fromReply(reply: JSONObject): Pair<List<String>, Int>? {
+        val a = reply.optJSONArray("hosts") ?: return null
+        val port = reply.optInt("port", 0)
+        val hosts = (0 until a.length()).mapNotNull { a.optString(it).takeIf { h -> h.isNotBlank() } }.distinct()
+        return if (hosts.isEmpty() || port !in 1..65535) null else hosts to port
+    }
+}
+
 /** Pairing info and the last sync result. App-private (allowBackup=false); the key is as sensitive as a password. */
 class PairingStore(ctx: Context) {
     private val p = ctx.getSharedPreferences("pyramid_sync", Context.MODE_PRIVATE)
@@ -56,6 +66,12 @@ class PairingStore(ctx: Context) {
             .putString("key", Base64.getEncoder().encodeToString(x.key))
             .putString("device", x.deviceId).putString("pc", x.pcName)
             .putString("hosts", JSONArray(x.hosts).toString()).putInt("port", x.port).apply()
+    }
+
+    /** The router gave the PC a new address, or the PC was found again by name: keep the pairing, replace only where to look. */
+    fun updateHosts(hosts: List<String>, port: Int) {
+        if (hosts.isEmpty() || port !in 1..65535) return
+        p.edit().putString("hosts", JSONArray(hosts).toString()).putInt("port", port).apply()
     }
 
     fun remember(host: String) = p.edit().putString("last", host).apply()

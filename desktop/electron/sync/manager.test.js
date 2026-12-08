@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { SyncManager } = require('./manager');
 const { makeConflictCopy, idOf } = require('./hash');
+const { serviceName } = require('./advertise');
 
 const note = (id, body) => `---\nid: ${id}\ncreated: 2026-10-24T10:00:00Z\nupdated: 2026-10-31T10:00:00Z\ntags: []\n---\n${body}`;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pyramid-mgr-'));
@@ -18,7 +19,7 @@ function make(t, extra = {}) {
   const notes = tmp();
   const data = tmp();
   const events = [];
-  const m = new SyncManager({ getNotesDir: () => notes, dataDir: data, pcName: 'Test PC', interfaces: fakeInterfaces, onChange: (e) => events.push(e), ...extra });
+  const m = new SyncManager({ getNotesDir: () => notes, dataDir: data, pcName: 'Test PC', interfaces: fakeInterfaces, advertise: () => () => {}, onChange: (e) => events.push(e), ...extra });
   t.after(() => {
     m.stop();
     fs.rmSync(notes, { recursive: true, force: true });
@@ -172,4 +173,29 @@ test('resolving the same conflict twice is harmless', async (t) => {
   await m.resolveConflict('copy', 'desktop');
   await m.resolveConflict('copy', 'phone');
   assert.match(m.vault.read('orig'), /PC text/);
+});
+
+test('the PC announces itself by name while the listener runs, and stops announcing when it stops', async (t) => {
+  const calls = [];
+  const { m } = make(t, { advertise: (info) => { calls.push(['start', info]); return () => calls.push(['stop']); } });
+  await m.setEnabled(true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].name, 'Test PC');
+  assert.equal(calls[0][1].port, m.status().port);
+  await m.setEnabled(false);
+  assert.deepEqual(calls[1], ['stop']);
+});
+
+test('if announcing fails, sync still starts', async (t) => {
+  const { m } = make(t, { advertise: () => { throw new Error('no network'); } });
+  await m.setEnabled(true);
+  assert.equal(m.status().running, true);
+  await m.setEnabled(false);
+});
+
+test('the announced name keeps the computer name readable', () => {
+  assert.equal(serviceName('LENOVOLOQ'), 'Pyramid-LENOVOLOQ');
+  assert.equal(serviceName('Ahmet’in Bilgisayarı'), 'Pyramid-Ahmetin Bilgisayarı');
+  assert.equal(serviceName('a<b>/c'), 'Pyramid-abc');
+  assert.equal(serviceName('***'), 'Pyramid-PC');
 });

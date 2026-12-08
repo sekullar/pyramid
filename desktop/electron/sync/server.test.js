@@ -235,3 +235,39 @@ test('note with a mismatching id cannot be written', async (t) => {
 test('hash used by the server is the same one the engine reasons about', () => {
   assert.equal(hashNote(note('a', 'x')), hashNote(note('a', 'x')));
 });
+
+test('hello and sync replies carry the current PC addresses, so the phone never needs a new QR when the address changes', async (t) => {
+  const pcDir = tmp();
+  const phoneDir = tmp();
+  const stateDir = tmp();
+  let hosts = ['192.168.1.45'];
+  const server = new SyncServer({ vault: new Vault(() => pcDir), state: new SyncState(path.join(stateDir, 'sync.json')), name: 'Test PC', where: () => ({ hosts, port: 47820 }) });
+  const port = await server.start(0, '127.0.0.1');
+  const phone = new FakePhone(phoneDir, server.startPairing({ hosts: ['127.0.0.1'], port }));
+  t.after(() => {
+    server.stop();
+    for (const d of [pcDir, phoneDir, stateDir]) fs.rmSync(d, { recursive: true, force: true });
+  });
+  const hello = await phone.call('hello', { name: 'Galaxy' });
+  assert.deepEqual(hello.hosts, ['192.168.1.45']);
+  assert.equal(hello.port, 47820);
+  hosts = ['10.0.0.9', '192.168.1.45']; // the router gave the PC a new address
+  const sync = await phone.call('sync', { snapshot: {} });
+  assert.deepEqual(sync.hosts, ['10.0.0.9', '192.168.1.45']);
+});
+
+test('a broken or empty address source never breaks a reply', async (t) => {
+  for (const where of [() => { throw new Error('boom'); }, () => ({ hosts: [], port: 1 }), () => null]) {
+    const pcDir = tmp();
+    const phoneDir = tmp();
+    const stateDir = tmp();
+    const server = new SyncServer({ vault: new Vault(() => pcDir), state: new SyncState(path.join(stateDir, 'sync.json')), name: 'Test PC', where });
+    const port = await server.start(0, '127.0.0.1');
+    const phone = new FakePhone(phoneDir, server.startPairing({ hosts: ['127.0.0.1'], port }));
+    const r = await phone.call('hello', { name: 'Galaxy' });
+    assert.equal(r.name, 'Test PC');
+    assert.equal(r.hosts, undefined);
+    server.stop();
+    for (const d of [pcDir, phoneDir, stateDir]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

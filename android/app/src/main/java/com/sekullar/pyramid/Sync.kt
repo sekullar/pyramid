@@ -36,7 +36,7 @@ object Sync {
         if (!pairing.paired) return
         synchronized(lock) {
             try {
-                SyncRunner.run(NoteStore(File(app.filesDir, "notes")), SyncClient(pairing), BaseState(app))
+                SyncRunner.run(NoteStore(File(app.filesDir, "notes")), SyncClient(pairing) { Discovery.find(app) }, BaseState(app))
                 pairing.lastSyncMs = System.currentTimeMillis()
                 pairing.lastError = null
             } catch (e: Exception) {
@@ -54,7 +54,7 @@ object Sync {
         exec.execute {
             try {
               synchronized(lock) {
-                val out = SyncRunner.run(NoteStore(File(app.filesDir, "notes")), SyncClient(pairing), BaseState(app))
+                val out = SyncRunner.run(NoteStore(File(app.filesDir, "notes")), SyncClient(pairing) { Discovery.find(app) }, BaseState(app))
                 pairing.lastSyncMs = System.currentTimeMillis()
                 pairing.lastError = null
                 pairing.lastSummary = "${out.pulled}|${out.pushed}|${out.deleted}|${out.conflicts}"
@@ -108,6 +108,7 @@ object PairFlow {
             base.clear()
             try {
                 SyncClient(store).call("hello") { put("name", Build.MODEL) }
+                SyncSchedule.ensure(a)
                 a.runOnUiThread { Toast.makeText(a, t["pairedWith"].replace("{pc}", p.pcName), Toast.LENGTH_SHORT).show(); onDone() }
                 Sync.run(a)
             } catch (e: Exception) {

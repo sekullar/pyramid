@@ -6,24 +6,29 @@ const { SyncState } = require('./state');
 const { LiveHub } = require('./live');
 const { Vault } = require('./vault');
 const { restoreFromCopy, withBody, bodyOf } = require('./hash');
+const { advertise: defaultAdvertise } = require('./advertise');
 
 // Everything the app needs from sync, with no Electron inside (so it can be tested): turn the listener on/off,
 // pair a phone, list/remove devices, resolve conflicts. main.js only forwards IPC calls to this class.
 const DEFAULT_PORT = 47820; // Phoneix uses 47810
 
 class SyncManager {
-  constructor({ getNotesDir, dataDir, protect, unprotect, trash, pcName = os.hostname(), getLang = () => 'en', isLiveEnabled = () => false, onChange = () => {}, interfaces = os.networkInterfaces }) {
+  constructor({ getNotesDir, dataDir, protect, unprotect, trash, pcName = os.hostname(), getLang = () => 'en', isLiveEnabled = () => false, onChange = () => {}, interfaces = os.networkInterfaces, advertise = defaultAdvertise }) {
     this.state = new SyncState(path.join(dataDir, 'sync.json'), { protect, unprotect });
     this.vault = new Vault(getNotesDir, { trash });
     this.getLang = getLang;
     this.onChange = onChange;
     this.interfaces = interfaces;
+    this.advertise = advertise;
+    this.stopAdvert = null;
+    this.pcName = pcName;
     this.live = new LiveHub({ vault: this.vault, enabled: isLiveEnabled, onRemote: (e) => this.onChange({ kind: 'live', ...e }) });
     this.server = new SyncServer({
       vault: this.vault,
       live: this.live,
       state: this.state,
       name: pcName,
+      where: () => (this.port ? { hosts: this.hosts(), port: this.port } : {}),
       onSynced: (info) => this.onChange({ kind: 'synced', ...info }),
       onPaired: (id) => this.onChange({ kind: 'paired', device: id }),
     });
@@ -64,10 +69,20 @@ class SyncManager {
       this.state.data.port = this.port;
       this.state.save();
     }
+    // Being found by name is a convenience: if it cannot start (no network, blocked by a firewall), sync works as before.
+    try {
+      this.stopAdvert = this.advertise({ name: this.pcName, port: this.port });
+    } catch {
+      this.stopAdvert = null;
+    }
     return this.port;
   }
 
   stop() {
+    try {
+      this.stopAdvert?.();
+    } catch {}
+    this.stopAdvert = null;
     this.live.closeAll();
     this.server.stop();
     this.port = null;

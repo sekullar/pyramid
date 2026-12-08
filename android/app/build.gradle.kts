@@ -11,8 +11,8 @@ android {
         applicationId = "com.sekullar.pyramid"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -28,6 +28,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0") // background sync
     implementation("io.noties.markwon:core:4.6.2") // Markdown preview
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0") // QR scan, no camera permission needed
     testImplementation("junit:junit:4.13.2")

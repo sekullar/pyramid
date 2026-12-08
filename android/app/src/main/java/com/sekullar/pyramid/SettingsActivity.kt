@@ -109,6 +109,7 @@ class SettingsActivity : Activity() {
                 armed = false
                 PairingStore(ctx).clear()
                 BaseState(ctx).clear()
+                SyncSchedule.cancel(ctx)
                 renderSync()
             }
         }

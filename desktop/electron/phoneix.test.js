@@ -32,17 +32,18 @@ test('readInfo reads the file Phoneix writes and notices a dead process', () => 
   const dir = tmp();
   const file = path.join(dir, 'phoneix.json');
   fs.writeFileSync(file, JSON.stringify({ app: 'phoneix', port: 5, token: 't', pid: process.pid, paired: true, phone: 'My phone' }));
-  assert.deepEqual(readInfo(file), { found: true, running: true, paired: true, phone: 'My phone', port: 5, token: 't' });
+  assert.deepEqual(readInfo(file, { phoneixRunning: () => true }), { found: true, running: true, stale: false, paired: true, phone: 'My phone', port: 5, token: 't' });
   fs.writeFileSync(file, JSON.stringify({ port: 5, token: 't', pid: 2 ** 22 + 12345, paired: false }));
-  const dead = readInfo(file);
+  const dead = readInfo(file, { phoneixRunning: () => false });
   assert.equal(dead.running, false);
+  assert.equal(dead.stale, false);
   assert.equal(dead.paired, false);
   assert.equal(readInfo(path.join(dir, 'nope.json')).found, false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('what the window sees has no port and no token', () => {
-  assert.deepEqual(Object.keys(publicInfo(info(1))).sort(), ['found', 'paired', 'phone', 'running']);
+  assert.deepEqual(Object.keys(publicInfo(info(1))).sort(), ['found', 'paired', 'phone', 'running', 'stale']);
 });
 
 test('the link goes to Phoneix with its token', async (t) => {
@@ -66,4 +67,17 @@ test('Phoneix not running, not paired, too old or refusing give clear errors', a
   await assert.rejects(sendPairLink(info(unpaired.port), 'x'), /PHONEIX_UNPAIRED/);
   const refused = await fakePhoneix(t, { status: 400, body: { ok: false, error: 'url' } });
   await assert.rejects(sendPairLink(info(refused.port), 'x'), /PHONEIX_REFUSED/);
+});
+
+test('a dead process in the file while Phoneix is running is reported as stale, not as "not running"', async () => {
+  const dir = tmp();
+  const file = path.join(dir, 'phoneix.json');
+  fs.writeFileSync(file, JSON.stringify({ port: 5, token: 't', pid: 2 ** 22 + 12345, paired: true, phone: 'P' }));
+  const stale = readInfo(file, { phoneixRunning: () => true });
+  assert.equal(stale.running, false);
+  assert.equal(stale.stale, true);
+  assert.equal(publicInfo(stale).stale, true);
+  await assert.rejects(sendPairLink(stale, 'x'), /PHONEIX_STALE/);
+  assert.equal(readInfo(file, { phoneixRunning: () => false }).stale, false); // really closed: plain "not running"
+  fs.rmSync(dir, { recursive: true, force: true });
 });

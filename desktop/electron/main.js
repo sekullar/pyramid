@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Tray, Menu, nativeImage } = require('electron');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -74,7 +74,12 @@ function watchNotes(win) {
   return start;
 }
 
+// One Pyramid at a time: a second one could not open the sync port, and two windows would edit the same notes.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+
 app.whenReady().then(() => {
+  if (!gotLock) return;
   const win = createWindow();
   const restartWatch = watchNotes(win);
 
@@ -113,7 +118,41 @@ app.whenReady().then(() => {
     onChange: (e) => (e.kind === 'live' ? send('live:changed', e) : send('sync:changed', e)),
   });
   if (readSettings().syncEnabled) sync.start().catch(() => {});
-  app.on('before-quit', () => sync.stop());
+  let quitting = false;
+  app.on('before-quit', () => { quitting = true; sync.stop(); });
+
+  // Closing the window must not stop the phone from finding this PC: while sync is on and a phone is paired, Pyramid keeps
+  // running in the tray (menu: open, quit). Without a working tray icon the window closes normally.
+  let tray = null;
+  const showWindow = () => {
+    if (win.isDestroyed()) return;
+    win.show();
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  };
+  const ensureTray = () => {
+    if (tray) return true;
+    try {
+      const tr = readSettings().lang === 'tr';
+      tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png')).resize({ width: 16, height: 16 }));
+      tray.setToolTip('Pyramid');
+      tray.setContextMenu(Menu.buildFromTemplate([
+        { label: tr ? "Pyramid'i aç" : 'Open Pyramid', click: showWindow },
+        { label: tr ? 'Çık' : 'Quit', click: () => { quitting = true; app.quit(); } },
+      ]));
+      tray.on('click', showWindow);
+      return true;
+    } catch {
+      tray = null;
+      return false;
+    }
+  };
+  win.on('close', (e) => {
+    if (quitting || !readSettings().syncEnabled || !sync.status().devices.length || !ensureTray()) return;
+    e.preventDefault();
+    win.hide();
+  });
+  app.on('second-instance', showWindow);
 
   const phoneixInfo = () => phoneix.publicInfo(phoneix.readInfo());
 
@@ -133,6 +172,7 @@ app.whenReady().then(() => {
   // "Sync with Phoneix": the pairing link travels over Phoneix's existing connection to the phone (no QR code).
   ipcMain.handle('sync:pairViaPhoneix', reply(async () => {
     const info = phoneix.readInfo();
+    if (info.stale) throw new Error('PHONEIX_STALE');
     if (!info.found || !info.running) throw new Error('PHONEIX_DOWN');
     if (!info.paired) throw new Error('PHONEIX_UNPAIRED');
     writeSettings({ syncEnabled: true });

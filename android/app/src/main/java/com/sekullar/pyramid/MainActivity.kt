@@ -46,6 +46,7 @@ class MainActivity : Activity() {
         store = NoteStore(java.io.File(filesDir, "notes"))
         build()
         handlePairLink(intent)
+        SyncSchedule.ensure(this) // background sync keeps running while the app is closed
     }
 
     override fun onNewIntent(intent: Intent) {

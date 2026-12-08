@@ -152,6 +152,7 @@ export function SyncSettings({ sync, reload, lang, t }) {
   const phoneix = sync.phoneix;
   const phoneixReady = phoneix.found && phoneix.running && phoneix.paired;
   const phoneixText = !phoneix.found ? t.phoneixMissing
+    : phoneix.stale ? t.phoneixStale
     : !phoneix.running ? t.phoneixIdle
     : !phoneix.paired ? t.phoneixNoPhone
     : fill(t.phoneixReady, { phone: phoneix.phone ? ` (${phoneix.phone})` : '' });
